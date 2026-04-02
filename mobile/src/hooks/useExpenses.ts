@@ -178,14 +178,27 @@ export function useExpenses(): UseExpensesReturn {
         await api.addExpense(item.input);
         await dequeue(item.id);
         synced++;
-      } catch {
-        break; // stop on first failure (still offline)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        const isNetworkError =
+          msg.includes('network') ||
+          msg.includes('timed out') ||
+          msg.includes('unavailable');
+
+        if (isNetworkError) {
+          break; // still offline — stop syncing, try later
+        }
+
+        // Server returned an error (400, 500, etc.) — this item will never
+        // succeed, so remove it from the queue and continue with the rest.
+        await dequeue(item.id);
       }
     }
 
+    const remaining = await getQueue();
+    setOfflineQueueCount(remaining.length);
+
     if (synced > 0) {
-      const q = await getQueue();
-      setOfflineQueueCount(q.length);
       await fetchExpenses(); // refresh list with newly synced items
     }
 
